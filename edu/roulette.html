@@ -591,25 +591,33 @@ function playEndBeep() {
 }
 
 // 结束提醒（多层保险）：语音播报 + 蜂鸣 + 手机振动 + 页面标题闪烁
-// 英文播报「Time is up!」：英文语音在所有平台基本都有，比中文语音可靠。
+// 英文「Time is up!」+ 中文「时间到了！」各一句，排队依次播报；
+// 缺哪种语音就跳过那句（如设备没装中文 TTS 则只播英文）。
 // 念完立刻补一组高音蜂鸣，防止系统压低 TTS 音量时漏听。
-// 找不到对应语音时自动跳过播报，直接蜂鸣。
 function speakTimeUp() {
-  // 1) 语音播报「Time is up!」
+  // 1) 语音播报：英文 + 中文各一句
   let spoken = false;
   if ("speechSynthesis" in window) {
-    const voice = findVoice("en");
-    if (voice) {
+    const en = findVoice("en");
+    const zh = findVoice("zh");
+    const queue = [];
+    if (en) queue.push({ text: "Time is up!", voice: en });
+    if (zh) queue.push({ text: "时间到了！", voice: zh });
+    if (queue.length) {
       try {
         window.speechSynthesis.cancel(); // 清掉旧播报，避免排队连响
-        const u = new SpeechSynthesisUtterance("Time is up!");
-        u.lang = voice.lang; // 用语音自身的语言，避免语言与音色不匹配
-        u.rate = 1;      // 正常语速
-        u.volume = 1;
-        u.voice = voice;
-        u.onend = playEndBeep;   // 念完立刻响蜂鸣
-        u.onerror = playEndBeep; // 播报失败也响蜂鸣
-        window.speechSynthesis.speak(u);
+        queue.forEach((q, i) => {
+          const u = new SpeechSynthesisUtterance(q.text);
+          u.lang = q.voice.lang; // 用语音自身的语言，避免语言与音色不匹配
+          u.rate = 1;      // 正常语速
+          u.volume = 1;
+          u.voice = q.voice;
+          if (i === queue.length - 1) { // 最后一句念完立刻响蜂鸣
+            u.onend = playEndBeep;
+            u.onerror = playEndBeep;
+          }
+          window.speechSynthesis.speak(u);
+        });
         spoken = true;
       } catch (e) { spoken = false; }
     }

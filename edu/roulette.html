@@ -575,7 +575,7 @@ function playEndBeep() {
       osc.type = "sine";
       osc.frequency.value = freqs[i];
       gain.gain.setValueAtTime(0.001, t0 + i * 0.4);
-      gain.gain.exponentialRampToValueAtTime(0.35, t0 + i * 0.4 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.5, t0 + i * 0.4 + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + i * 0.4 + 0.18);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
@@ -587,6 +587,59 @@ function playEndBeep() {
     audioCtx.resume().then(fire, fire); // 锁屏/切后台恢复后立刻响
   } else {
     fire();
+  }
+}
+
+// 结束提醒（多层保险）：语音播报 + 蜂鸣 + 手机振动 + 页面标题闪烁
+// 英文播报「Time is up!」：英文语音在所有平台基本都有，比中文语音可靠。
+// 念完立刻补一组高音蜂鸣，防止系统压低 TTS 音量时漏听。
+// 找不到对应语音时自动跳过播报，直接蜂鸣。
+function speakTimeUp() {
+  // 1) 语音播报「Time is up!」
+  let spoken = false;
+  if ("speechSynthesis" in window) {
+    const voice = findVoice("en");
+    if (voice) {
+      try {
+        window.speechSynthesis.cancel(); // 清掉旧播报，避免排队连响
+        const u = new SpeechSynthesisUtterance("Time is up!");
+        u.lang = voice.lang; // 用语音自身的语言，避免语言与音色不匹配
+        u.rate = 1;      // 正常语速
+        u.volume = 1;
+        u.voice = voice;
+        u.onend = playEndBeep;   // 念完立刻响蜂鸣
+        u.onerror = playEndBeep; // 播报失败也响蜂鸣
+        window.speechSynthesis.speak(u);
+        spoken = true;
+      } catch (e) { spoken = false; }
+    }
+  }
+  if (!spoken) playEndBeep(); // 没有匹配语音/播报失败：直接响蜂鸣
+  // 2) 手机振动（三短两长）
+  if (navigator.vibrate) {
+    try { navigator.vibrate([400, 150, 400, 150, 400]); } catch (e) {}
+  }
+  // 3) 标签页标题闪烁「⏰ 时间到！」6 秒后恢复
+  const origTitle = document.title;
+  const titleTimer = setInterval(() => {
+    document.title = document.title === origTitle ? "⏰ 时间到！" : origTitle;
+  }, 700);
+  setTimeout(() => { clearInterval(titleTimer); document.title = origTitle; }, 6000);
+}
+
+// 按语言前缀找语音（如 "en"、"zh"）；顺带触发一次 getVoices，让语音列表尽早加载
+function findVoice(langPrefix) {
+  const voices = window.speechSynthesis.getVoices();
+  return voices.find(v => new RegExp("^" + langPrefix, "i").test(v.lang)) || null;
+}
+// 预热：部分浏览器首次 getVoices() 返回空，voiceschanged 触发后才有语音
+if ("speechSynthesis" in window) {
+  window.speechSynthesis.getVoices();
+  const onVoices = () => window.speechSynthesis.getVoices();
+  if (window.speechSynthesis.addEventListener) {
+    window.speechSynthesis.addEventListener("voiceschanged", onVoices);
+  } else if (window.speechSynthesis.onvoiceschanged !== undefined) {
+    window.speechSynthesis.onvoiceschanged = onVoices;
   }
 }
 
@@ -665,7 +718,7 @@ function startTickLoop() {
     if (cdNow <= 0) {
       clearInterval(countdownTimer);
       countdownTimer = null;
-      playEndBeep();       // 计时结束：声音提醒
+      speakTimeUp();     // 计时结束：语音播报「时间到！」
       resetCountdownReady();
       return;
     }

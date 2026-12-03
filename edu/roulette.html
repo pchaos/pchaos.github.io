@@ -209,9 +209,39 @@
   #historyList li .h-time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
   #historyList li .h-item { font-weight: 600; }
   #historyList li .h-note { color: var(--muted); font-size: .82rem; }
+  /* ===== 脑力大挑战浮层（独立页面 brain-challenge.html） ===== */
+  #pfOverlay { position: fixed; inset: 0; z-index: 60; display: none; background: rgba(10, 10, 30, .9); }
+  #pfOverlay.show { display: block; }
+  #pfOverlay iframe { width: 100%; height: 100%; border: 0; }
+  #pfOverlayClose {
+    position: fixed; top: 14px; right: 16px; z-index: 61;
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 2px solid var(--panel-border); background: var(--panel);
+    color: var(--text); font-size: 1rem; cursor: pointer;
+  }
+  #pfOverlayClose:hover { border-color: var(--accent); }
+
+  /* 右上角独立入口 */
+  #pfLink {
+    position: fixed; top: 16px; right: 16px; z-index: 40;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 16px;
+    font-size: .9rem; font-weight: 700;
+    color: var(--text); text-decoration: none;
+    background: var(--panel);
+    border: 2px solid var(--panel-border);
+    border-radius: 24px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35);
+    transition: transform .12s ease, border-color .12s ease;
+  }
+  #pfLink:hover { transform: translateY(-2px); border-color: #b197fc; }
+  #pfLink:active { transform: translateY(0); }
 </style>
 </head>
 <body>
+
+  <!-- 右上角：脑力大挑战独立入口 -->
+  <a id="pfLink" href="#" title="打开脑力大挑战训练">🧠 脑力大挑战</a>
 
   <div class="wheel-wrap">
     <div class="pointer"></div>
@@ -243,6 +273,12 @@
     <ul id="historyList"></ul>
   </div>
 
+  <!-- 脑力大挑战浮层：内嵌独立页面 -->
+  <div id="pfOverlay">
+    <iframe id="pfFrame" title="脑力大挑战"></iframe>
+    <button id="pfOverlayClose" title="关闭">✕</button>
+  </div>
+
   <!-- 幸运星附体提示 -->
   <div id="lucky">
     <div class="star">⭐</div>
@@ -268,6 +304,7 @@ const ITEMS = (function () {
     { name: "反悔一次的机会", amount: "", rule: "获得一次反悔机会：下次抽中不想执行的项目，可点「反悔重开」跳过并重新开转（不叠加）", regret: true },
     { name: "8折优惠券", amount: "", rule: "下一轮抽奖执行数量打8折", factor: 0.8 },
     { name: "12折优惠券", amount: "", rule: "下一轮抽奖执行数量加收12折", factor: 1.2 },
+    { name: "脑力大挑战", amount: "", rule: "选择年级与训练类型，进行脑力训练", prefrontal: true },
   ];
   try {
     const req = new XMLHttpRequest();
@@ -289,6 +326,7 @@ const ITEMS = (function () {
       const m = rule.match(/,factor:([\d.]+)$/);
       if (m) { item.factor = parseFloat(m[1]); rule = rule.slice(0, m.index); }
       if (/,regret$/.test(rule)) { item.regret = true; rule = rule.replace(/,regret$/, ""); }
+      if (/,prefrontal$/.test(rule)) { item.prefrontal = true; rule = rule.replace(/,prefrontal$/, ""); }
       item.rule = rule.trim();
       items.push(item);
     }
@@ -463,6 +501,15 @@ function spin() {
         resultEl.innerHTML = "↩️ 抽中：<span class='hit'>" + escapeHtml(item.name)
           + "</span>　" + escapeHtml(item.rule);
         updateRegretBtn(); // 机会刚获得，按钮立即可用
+        return;
+      }
+      // 脑力大挑战：抽中即打开训练面板，跳过优惠券/免做/倒计时逻辑
+      if (item.prefrontal) {
+        recordHistory(item.name, "开始训练");
+        resultEl.innerHTML = "🧠 抽中：<span class='hit'>" + escapeHtml(item.name)
+          + "</span>　" + escapeHtml(item.rule);
+        updateRegretBtn();
+        openPfOverlay();
         return;
       }
       if (item.factor) {
@@ -859,6 +906,25 @@ cdNumEl.addEventListener("dblclick", () => {
   if (!countdownRunning) return;
   countdownPaused ? resumeCountdown() : pauseCountdown();
 });
+/* ===== 脑力大挑战浮层 ===== */
+function openPfOverlay() {
+  const frame = document.getElementById("pfFrame");
+  frame.src = "brain-challenge.html?embed=1&t=" + Date.now();
+  document.getElementById("pfOverlay").classList.add("show");
+}
+function closePfOverlay() {
+  document.getElementById("pfOverlay").classList.remove("show");
+  document.getElementById("pfFrame").src = "about:blank";
+}
+document.getElementById("pfOverlayClose").addEventListener("click", closePfOverlay);
+document.getElementById("pfLink").addEventListener("click", e => {
+  e.preventDefault();
+  openPfOverlay();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && document.getElementById("pfOverlay").classList.contains("show")) closePfOverlay();
+});
+
 window.addEventListener("resize", resize);
 resize();
 </script>

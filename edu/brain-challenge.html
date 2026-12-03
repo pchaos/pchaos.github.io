@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>脑力大挑战</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --panel: #26263f;
+    --panel-border: #3a3a5c;
+    --text: #e8e8f0;
+    --muted: #9a9ab0;
+    --accent: #ff5e5e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 30%, #22224a, var(--bg) 60%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 24px;
+  }
+  /* ===== 脑力大挑战面板 ===== */
+  #pfPanel {
+    position: fixed; inset: 0; z-index: 60;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 10, 30, .88);
+    backdrop-filter: blur(4px);
+  }
+  #pfPanel.hidden { display: none; }
+  .pf-box {
+    width: min(92vw, 520px); max-height: 88vh; overflow-y: auto;
+    background: var(--panel);
+    border: 2px solid var(--panel-border);
+    border-radius: 18px;
+    padding: 20px 22px;
+    box-shadow: 0 16px 48px rgba(0,0,0,.55);
+  }
+  .pf-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 1.15rem; font-weight: 800; color: var(--accent);
+    margin-bottom: 14px;
+  }
+  #pfClose {
+    background: none; border: 2px solid var(--panel-border);
+    color: var(--text); border-radius: 8px;
+    width: 32px; height: 32px; cursor: pointer; font-size: .9rem;
+  }
+  #pfClose:hover { border-color: var(--accent); }
+  .pf-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .pf-row.pf-col { flex-direction: column; align-items: stretch; }
+  .pf-row label { font-size: .9rem; color: var(--muted); }
+  #pfGrade {
+    background: var(--bg); color: var(--text);
+    border: 2px solid var(--panel-border); border-radius: 8px;
+    padding: 6px 10px; font-size: 1rem;
+  }
+  #pfTasks { display: flex; flex-wrap: wrap; gap: 8px; }
+  #pfTasks button {
+    padding: 8px 14px; font-size: .9rem; font-weight: 600;
+    border: 2px solid var(--panel-border); border-radius: 20px;
+    background: var(--bg); color: var(--text); cursor: pointer;
+  }
+  #pfTasks button.sel { border-color: var(--accent); background: rgba(255,94,94,.15); }
+  #pfStart, #pfDone {
+    width: 100%; padding: 12px; margin-top: 6px;
+    font-size: 1.05rem; font-weight: 800;
+    border: none; border-radius: 30px;
+    background: linear-gradient(135deg, #748ffc, #b197fc);
+    color: #fff; cursor: pointer;
+  }
+  #pfStart:disabled { opacity: .4; cursor: default; }
+  .pf-hidden { display: none !important; }
+  .pf-meta { text-align: center; color: var(--muted); font-size: .95rem; margin-bottom: 4px; }
+  .pf-meta b { color: var(--accent); font-size: 1.15rem; }
+  .pf-level { text-align: center; color: var(--muted); font-size: .82rem; margin-bottom: 10px; }
+  #pfStimulus {
+    min-height: 120px; margin-bottom: 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 800;
+  }
+  #pfInputArea { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 10px; }
+  #pfInputArea input {
+    width: 130px; padding: 10px 12px; font-size: 1.15rem; text-align: center;
+    background: var(--bg); border: 2px solid var(--panel-border);
+    border-radius: 10px; color: var(--text); outline: none;
+  }
+  #pfInputArea input:focus { border-color: var(--accent); }
+  .pf-choice-btn {
+    padding: 10px 18px; font-size: 1rem; font-weight: 700;
+    border: 2px solid var(--panel-border); border-radius: 10px;
+    background: var(--bg); color: var(--text); cursor: pointer;
+  }
+  .pf-choice-btn:hover { border-color: var(--accent); }
+  #pfFeedback { min-height: 1.5em; text-align: center; font-weight: 700; }
+  #pfFeedback.ok { color: #51cf66; }
+  #pfFeedback.bad { color: var(--accent); }
+  .pf-final { text-align: center; color: var(--muted); font-size: 1.2rem; margin: 20px 0 10px; }
+  .pf-final b { font-size: 2rem; color: #ffd700; }
+  #pfResultDetail { text-align: center; color: var(--muted); margin-bottom: 16px; }
+</style>
+</head>
+<body>
+
+  <!-- 脑力大挑战面板 -->
+  <div id="pfPanel">
+    <div class="pf-box">
+      <div class="pf-head">
+        <span>🧠 脑力大挑战</span>
+        <button id="pfClose" title="关闭">✕</button>
+      </div>
+      <div id="pfSetup">
+        <div class="pf-row">
+          <label for="pfGrade">年级</label>
+          <select id="pfGrade">
+            <option value="1">一年级</option>
+            <option value="2">二年级</option>
+            <option value="3">三年级</option>
+            <option value="4">四年级</option>
+            <option value="5">五年级</option>
+            <option value="6">六年级</option>
+          </select>
+        </div>
+        <div class="pf-row pf-col">
+          <label>训练类型</label>
+          <div id="pfTasks">
+            <button data-task="math">🧮 口算</button>
+            <button data-task="nback">🔄 n-back</button>
+            <button data-task="stroop">🎨 Stroop</button>
+            <button data-task="reaction">⚡ 反应</button>
+            <button data-task="span">🔢 记忆</button>
+          </div>
+        </div>
+        <button id="pfStart" disabled>开始（60 秒）</button>
+      </div>
+      <div id="pfTrain" class="pf-hidden">
+        <div class="pf-meta">剩余 <b id="pfTime">60</b> 秒 · 得分 <b id="pfScore">0</b></div>
+        <div class="pf-level" id="pfLevel"></div>
+        <div id="pfStimulus"></div>
+        <div id="pfInputArea"></div>
+        <div id="pfFeedback"></div>
+      </div>
+      <div id="pfResult" class="pf-hidden">
+        <div class="pf-final">得分 <b id="pfFinalScore">0</b></div>
+        <div id="pfResultDetail"></div>
+        <button id="pfDone">完成</button>
+      </div>
+    </div>
+  </div>
+
+
+<script>
+/* ===== 脑力大挑战 ===== */
+const pfPanel = document.getElementById("pfPanel");
+const pfSetup = document.getElementById("pfSetup");
+const pfTrain = document.getElementById("pfTrain");
+const pfResult = document.getElementById("pfResult");
+const pfGrade = document.getElementById("pfGrade");
+const pfTasksEl = document.getElementById("pfTasks");
+const pfStartBtn = document.getElementById("pfStart");
+const pfDoneBtn = document.getElementById("pfDone");
+const pfCloseBtn = document.getElementById("pfClose");
+const pfStimulus = document.getElementById("pfStimulus");
+const pfInputArea = document.getElementById("pfInputArea");
+const pfFeedback = document.getElementById("pfFeedback");
+const pfScoreEl = document.getElementById("pfScore");
+const pfTimeEl = document.getElementById("pfTime");
+const pfLevelEl = document.getElementById("pfLevel");
+const pfFinalScoreEl = document.getElementById("pfFinalScore");
+const pfResultDetailEl = document.getElementById("pfResultDetail");
+
+let pfTask = "";
+let pfTimer = null;
+let pfScore = 0;
+let pfCorrect = 0;
+let pfWrong = 0;
+let pfRunning = false;
+let pfState = {};
+let pfTaskTimers = [];
+function recordHistory() {}
+
+function pfClearTimers() {
+  pfTaskTimers.forEach(t => { clearTimeout(t); clearInterval(t); });
+  pfTaskTimers = [];
+  if (pfTimer) { clearInterval(pfTimer); pfTimer = null; }
+}
+
+// 统一延时：面板已关闭/训练已结束时不再执行
+function pfLater(fn, ms) {
+  const id = setTimeout(() => { if (pfRunning) fn(); }, ms);
+  pfTaskTimers.push(id);
+  return id;
+}
+
+function pfShow(html) { pfStimulus.innerHTML = html; }
+function pfFb(msg, cls) { pfFeedback.textContent = msg || ""; pfFeedback.className = cls || ""; }
+function pfUpdateScore() { pfScoreEl.textContent = pfScore; }
+
+pfTasksEl.addEventListener("click", e => {
+  const btn = e.target.closest("button[data-task]");
+  if (!btn) return;
+  pfTasksEl.querySelectorAll("button").forEach(b => b.classList.remove("sel"));
+  btn.classList.add("sel");
+  pfTask = btn.dataset.task;
+  pfStartBtn.disabled = false;
+});
+
+function openPfPanel() {
+  pfRunning = false;
+  pfClearTimers();
+  pfPanel.classList.remove("hidden");
+  pfSetup.classList.remove("pf-hidden");
+  pfTrain.classList.add("pf-hidden");
+  pfResult.classList.add("pf-hidden");
+  pfTask = "";
+  pfTasksEl.querySelectorAll("button").forEach(b => b.classList.remove("sel"));
+  pfStartBtn.disabled = true;
+}
+
+function closePfPanel() {
+  pfRunning = false;
+  pfClearTimers();
+  pfPanel.classList.add("hidden");
+}
+
+if (window.self === window.top) pfCloseBtn.style.display = "none";
+else pfCloseBtn.addEventListener("click", closePfPanel);
+pfDoneBtn.addEventListener("click", closePfPanel);
+pfPanel.addEventListener("click", e => { if (e.target === pfPanel && window.self !== window.top) closePfPanel(); });
+
+pfStartBtn.addEventListener("click", () => {
+  if (!pfTask) return;
+  const grade = parseInt(pfGrade.value, 10);
+  pfSetup.classList.add("pf-hidden");
+  pfTrain.classList.remove("pf-hidden");
+  pfScore = 0; pfCorrect = 0; pfWrong = 0;
+  pfState = {}; pfTaskTimers = [];
+  pfRunning = true;
+  pfUpdateScore();
+  pfFb("");
+  let left = 60;
+  pfTimeEl.textContent = left;
+  clearInterval(pfTimer);
+  pfTimer = setInterval(() => {
+    if (!pfRunning) return;
+    left--;
+    pfTimeEl.textContent = Math.max(0, left);
+    if (left <= 0) pfFinish();
+  }, 1000);
+  ({
+    math: pfStartMath,
+    nback: pfStartNBack,
+    stroop: pfStartStroop,
+    reaction: pfStartReaction,
+    span: pfStartSpan,
+  })[pfTask](grade);
+  const gradeText = pfGrade.options[pfGrade.selectedIndex].text;
+  pfLevelEl.textContent = gradeText + (pfState.extra ? " · " + pfState.extra : "");
+});
+
+function pfFinish() {
+  if (!pfRunning) return;
+  pfRunning = false;
+  pfClearTimers();
+  pfTrain.classList.add("pf-hidden");
+  pfResult.classList.remove("pf-hidden");
+  const gradeText = pfGrade.options[pfGrade.selectedIndex].text;
+  const taskNames = { math: "口算", nback: "n-back", stroop: "Stroop", reaction: "反应时", span: "记忆广度" };
+  pfFinalScoreEl.textContent = pfScore;
+  let detail = "正确 " + pfCorrect + " · 错误 " + pfWrong;
+  if (pfState.extra) detail += " · " + pfState.extra;
+  pfResultDetailEl.textContent = detail;
+  recordHistory("脑力大挑战 " + gradeText, (taskNames[pfTask] || pfTask) + " 得分 " + pfScore);
+}
+
+/* --- 口算 --- */
+function pfMathGen(grade) {
+  const r = n => Math.floor(Math.random() * n);
+  if (grade <= 1) return () => {
+    const a = 1 + r(9), b = 1 + r(9);
+    return Math.random() < 0.5
+      ? { q: a + " + " + b + " = ?", ans: a + b }
+      : { q: Math.max(a, b) + " − " + Math.min(a, b) + " = ?", ans: Math.abs(a - b) };
+  };
+  if (grade === 2) return () => {
+    const a = 10 + r(80), b = 1 + r(30);
+    return Math.random() < 0.5
+      ? { q: a + " + " + b + " = ?", ans: a + b }
+      : { q: Math.max(a, b) + " − " + Math.min(a, b) + " = ?", ans: Math.abs(a - b) };
+  };
+  if (grade === 3) return () => {
+    const a = 2 + r(8), b = 2 + r(8);
+    return Math.random() < 0.6
+      ? { q: a + " × " + b + " = ?", ans: a * b }
+      : { q: (a * b) + " ÷ " + a + " = ?", ans: b };
+  };
+  if (grade === 4) return () => {
+    const a = 10 + r(90), b = 2 + r(8);
+    if (Math.random() < 0.5) return { q: a + " × " + b + " = ?", ans: a * b };
+    if (Math.random() < 0.5) return { q: (a * b) + " ÷ " + b + " = ?", ans: a };
+    const c = 100 + r(900), d = 10 + r(90);
+    return { q: c + " + " + d + " = ?", ans: c + d };
+  };
+  if (grade === 5) return () => {
+    const a = (1 + r(90)) / 10, b = (1 + r(90)) / 10;
+    const hi = Math.max(a, b), lo = Math.min(a, b);
+    return Math.random() < 0.5
+      ? { q: a.toFixed(1) + " + " + b.toFixed(1) + " = ?", ans: Math.round((a + b) * 10) / 10 }
+      : { q: hi.toFixed(1) + " − " + lo.toFixed(1) + " = ?", ans: Math.round((hi - lo) * 10) / 10 };
+  };
+  return () => {
+    const kind = r(3);
+    if (kind === 0) {
+      const a = 11 + r(89), b = 11 + r(89);
+      return { q: a + " × " + b + " = ?", ans: a * b };
+    }
+    if (kind === 1) {
+      const n = 20 * (1 + r(20)), p = [10, 20, 25, 50, 75][r(5)];
+      return { q: n + " 的 " + p + "% = ?", ans: Math.round(n * p) / 100 };
+    }
+    const b = 2 + r(8), q = 11 + r(89);
+    return { q: (b * q) + " ÷ " + b + " = ?", ans: q };
+  };
+}
+
+function pfStartMath(grade) {
+  pfState.extra = ({
+    1: "10 以内加减",
+    2: "100 以内加减",
+    3: "乘法口诀",
+    4: "乘除 + 三位数加",
+    5: "一位小数加减",
+    6: "两位数乘 + 百分数",
+  })[grade] || "";
+  const gen = pfMathGen(grade);
+  const ask = () => {
+    if (!pfRunning) return;
+    const { q, ans } = gen();
+    pfShow(q);
+    pfInputArea.innerHTML = '<input type="text" id="pfAns" inputmode="decimal" autocomplete="off" placeholder="答案"><button id="pfSubmit" class="pf-choice-btn">✓</button>';
+    const inp = document.getElementById("pfAns");
+    inp.focus();
+    const submit = () => {
+      if (!pfRunning) return;
+      const v = inp.value.trim();
+      if (!v) return;
+      const ok = Math.abs(Number(v) - ans) < 1e-9;
+      if (ok) { pfScore++; pfCorrect++; pfFb("✓ 正确", "ok"); }
+      else { pfWrong++; pfFb("✗ 答案是 " + ans, "bad"); }
+      pfUpdateScore();
+      pfLater(ask, 420);
+    };
+    document.getElementById("pfSubmit").addEventListener("click", submit);
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
+  };
+  ask();
+}
+
+/* --- n-back --- */
+function pfStartNBack(grade) {
+  const NF = { 1: [1, 2600], 2: [1, 2200], 3: [1, 1800], 4: [2, 2600], 5: [2, 2000], 6: [3, 2600] };
+  const [n, nbMs] = NF[grade] || NF[3];
+  pfState.extra = "n=" + n + " · " + (nbMs / 1000).toFixed(1) + "s/个";
+  const letters = "BCDFGHJKLMNPRSTVWXZ".split("");
+  pfState.nb = { seq: [], answered: true, isMatch: false };
+  pfInputArea.innerHTML = '<button id="pfMatch" class="pf-choice-btn">🎯 匹配</button>';
+  const btn = document.getElementById("pfMatch");
+  btn.addEventListener("click", () => {
+    if (!pfRunning) return;
+    const s = pfState.nb;
+    if (!s || s.answered) return;
+    s.answered = true;
+    if (s.isMatch) { pfScore++; pfCorrect++; pfFb("✓ 正确", "ok"); }
+    else { pfWrong++; pfFb("✗ 不是匹配项", "bad"); }
+    pfUpdateScore();
+  });
+  const step = () => {
+    if (!pfRunning) return;
+    const s = pfState.nb;
+    const canMatch = s.seq.length >= n;
+    let ch;
+    if (canMatch && Math.random() < 0.4) {
+      ch = s.seq[s.seq.length - n];
+    } else {
+      let guard = 0;
+      do { ch = letters[Math.floor(Math.random() * letters.length)]; } while (canMatch && ch === s.seq[s.seq.length - n] && guard++ < 50);
+    }
+    s.isMatch = canMatch && ch === s.seq[s.seq.length - n];
+    s.seq.push(ch);
+    s.answered = false;
+    pfShow('<div style="font-size:4.5rem">' + ch + '</div><div style="font-size:.9rem;color:var(--muted)">与前 ' + n + ' 个相同则点「匹配」</div>');
+    pfLater(step, nbMs);
+  };
+  step();
+}
+
+/* --- Stroop --- */
+function pfStartStroop(grade) {
+  const pool = [
+    { name: "红", color: "#ff4d4d" },
+    { name: "蓝", color: "#4d9aff" },
+    { name: "绿", color: "#51cf66" },
+    { name: "黄", color: "#ffd43b" },
+  ];
+  const SF = { 1: [2, 60], 2: [2, 30], 3: [3, 30], 4: [3, 10], 5: [4, 10], 6: [4, 0] };
+  const [nColors, congruentPct] = SF[grade] || SF[3];
+  const choices = pool.slice(0, nColors);
+  pfState.extra = nColors + " 色 · 同字 " + congruentPct + "%";
+  pfInputArea.innerHTML = '<div id="pfChoices" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"></div>';
+  const box = document.getElementById("pfChoices");
+  const step = () => {
+    if (!pfRunning) return;
+    const wi = Math.floor(Math.random() * choices.length);
+    let fi;
+    if (Math.random() * 100 < congruentPct) {
+      fi = wi; // 同字同色（低年级更常见）
+    } else {
+      fi = Math.floor(Math.random() * choices.length);
+      while (fi === wi && choices.length > 1) fi = Math.floor(Math.random() * choices.length);
+    }
+    const word = choices[wi], font = choices[fi];
+    pfShow('<div style="font-size:4rem;font-weight:800;color:' + font.color + '">' + word.name
+      + '</div><div style="font-size:.9rem;color:var(--muted)">点文字的<b>颜色</b></div>');
+    box.innerHTML = "";
+    delete box.dataset.lock;
+    choices.forEach(c => {
+      const b = document.createElement("button");
+      b.className = "pf-choice-btn";
+      b.textContent = c.name;
+      b.style.color = c.color;
+      b.style.borderColor = c.color;
+      b.addEventListener("click", () => {
+        if (!pfRunning || box.dataset.lock) return;
+        box.dataset.lock = "1";
+        if (c.name === font.name) { pfScore++; pfCorrect++; pfFb("✓ 正确", "ok"); }
+        else { pfWrong++; pfFb("✗ 字色是 " + font.name, "bad"); }
+        pfUpdateScore();
+        pfLater(() => { delete box.dataset.lock; step(); }, 380);
+      });
+      box.appendChild(b);
+    });
+  };
+  step();
+}
+
+/* --- 反应时 --- */
+function pfStartReaction(grade) {
+  const RF = { 1: [6, 800], 2: [7, 750], 3: [8, 700], 4: [9, 650], 5: [10, 600], 6: [12, 500] };
+  const [trials, baseline] = RF[grade] || RF[3];
+  pfState.extra = trials + " 次 · 基准 " + baseline + "ms";
+  pfState.rx = { i: 0, times: [], armed: false, start: 0 };
+  pfInputArea.innerHTML = '<button id="pfRx" class="pf-choice-btn" style="min-width:200px;height:64px">等待…</button>';
+  const btn = document.getElementById("pfRx");
+  const step = () => {
+    if (!pfRunning) return;
+    const s = pfState.rx;
+    if (s.i >= trials) {
+      const avg = Math.round(s.times.reduce((a, b) => a + b, 0) / Math.max(1, s.times.length));
+      pfState.extra = "平均 " + avg + "ms";
+      pfScore = Math.max(0, Math.round((baseline - avg) / 10)) * trials;
+      pfCorrect = s.times.length;
+      pfUpdateScore();
+      pfFb("完成！平均反应 " + avg + " ms", "ok");
+      pfFinish();
+      return;
+    }
+    s.armed = false;
+    btn.disabled = true;
+    btn.textContent = "等待…";
+    btn.style.background = "";
+    pfShow('<div style="font-size:1.1rem;color:var(--muted)">第 ' + (s.i + 1) + " / " + trials
+      + ' 次</div><div style="font-size:2rem">准备…</div>');
+    pfLater(() => {
+      if (!pfRunning) return;
+      s.start = performance.now();
+      s.armed = true;
+      btn.disabled = false;
+      btn.textContent = "⚡ 点击!";
+      btn.style.background = "#51cf66";
+    }, 1200 + Math.random() * 2200);
+  };
+  btn.addEventListener("click", () => {
+    if (!pfRunning) return;
+    const s = pfState.rx;
+    if (!s || !s.armed) return;
+    const rt = Math.round(performance.now() - s.start);
+    s.armed = false;
+    s.times.push(rt);
+    s.i++;
+    pfScore = s.i * 10;
+    pfCorrect = s.times.length;
+    pfUpdateScore();
+    pfFb(rt + " ms", "ok");
+    pfLater(step, 600);
+  });
+  step();
+}
+
+/* --- 记忆广度 --- */
+function pfStartSpan(grade) {
+  const SPF = { 1: [3, 900], 2: [3, 850], 3: [4, 800], 4: [5, 750], 5: [5, 700], 6: [6, 650] };
+  const [startLen, spanMs] = SPF[grade] || SPF[3];
+  pfState.extra = "起始 " + startLen + " 位 · " + spanMs + "ms/个";
+  pfState.span = { len: startLen, best: 0 };
+  const round = () => {
+    if (!pfRunning) return;
+    const s = pfState.span;
+    const seq = Array.from({ length: s.len }, () => Math.floor(Math.random() * 10));
+    s.seq = seq;
+    pfShow('<div id="pfSpanNum" style="font-size:4.5rem;font-weight:800;min-height:1.2em"></div><div style="font-size:.9rem;color:var(--muted)">记住这串数字</div>');
+    pfInputArea.innerHTML = "";
+    const numEl = document.getElementById("pfSpanNum");
+    const ask = () => {
+      if (!pfRunning) return;
+      numEl.textContent = "?";
+      pfInputArea.innerHTML = '<input type="text" id="pfSpanAns" inputmode="numeric" autocomplete="off" placeholder="按顺序输入"><button id="pfSpanSub" class="pf-choice-btn">✓</button>';
+      const inp = document.getElementById("pfSpanAns");
+      inp.focus();
+      const submit = () => {
+        if (!pfRunning) return;
+        const v = inp.value.replace(/\s+/g, "");
+        if (!v) return;
+        if (v === seq.join("")) {
+          s.best = s.len;
+          pfScore = s.best;
+          pfCorrect++;
+          pfUpdateScore();
+          pfFb("✓ 正确！长度 " + s.len, "ok");
+          s.len++;
+          pfLater(round, 700);
+        } else {
+          pfWrong++;
+          pfFb("✗ 正确答案 " + seq.join(""), "bad");
+          pfState.extra = "最长 " + (s.best || s.len - 1) + " 位";
+          pfLater(pfFinish, 1200);
+        }
+      };
+      document.getElementById("pfSpanSub").addEventListener("click", submit);
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
+    };
+    const showOne = i => {
+      if (!pfRunning) return;
+      if (i >= seq.length) { pfLater(ask, 400); return; }
+      numEl.textContent = seq[i];
+      pfLater(() => {
+        numEl.textContent = "";
+        pfLater(() => showOne(i + 1), 260);
+      }, spanMs);
+    };
+    showOne(0);
+  };
+  round();
+}
+
+</script>
+</body>
+</html>

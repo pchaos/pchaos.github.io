@@ -53,11 +53,15 @@
   .pf-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .pf-row.pf-col { flex-direction: column; align-items: stretch; }
   .pf-row label { font-size: .9rem; color: var(--muted); }
-  #pfGrade {
-    background: var(--bg); color: var(--text);
-    border: 2px solid var(--panel-border); border-radius: 8px;
-    padding: 6px 10px; font-size: 1rem;
+  .pf-grades { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pf-grades button {
+    padding: 8px 14px; font-size: .9rem; font-weight: 600;
+    border: 2px solid var(--panel-border); border-radius: 20px;
+    background: var(--bg); color: var(--text); cursor: pointer;
+    transition: border-color .12s ease, background .12s ease;
   }
+  .pf-grades button:hover { border-color: var(--accent); }
+  .pf-grades button.sel { border-color: var(--accent); background: rgba(255, 94, 94, .18); }
   #pfTasks { display: flex; flex-wrap: wrap; gap: 8px; }
   #pfTasks button {
     padding: 8px 14px; font-size: .9rem; font-weight: 600;
@@ -113,16 +117,16 @@
         <button id="pfClose" title="关闭">✕</button>
       </div>
       <div id="pfSetup">
-        <div class="pf-row">
-          <label for="pfGrade">年级</label>
-          <select id="pfGrade">
-            <option value="1">一年级</option>
-            <option value="2">二年级</option>
-            <option value="3">三年级</option>
-            <option value="4">四年级</option>
-            <option value="5">五年级</option>
-            <option value="6">六年级</option>
-          </select>
+        <div class="pf-row pf-col">
+          <label id="pfGradeLabel">年级</label>
+          <div id="pfGrade" class="pf-grades" role="radiogroup" aria-labelledby="pfGradeLabel">
+            <button type="button" role="radio" aria-checked="true" data-grade="1" class="sel">一年级</button>
+            <button type="button" role="radio" aria-checked="false" data-grade="2">二年级</button>
+            <button type="button" role="radio" aria-checked="false" data-grade="3">三年级</button>
+            <button type="button" role="radio" aria-checked="false" data-grade="4">四年级</button>
+            <button type="button" role="radio" aria-checked="false" data-grade="5">五年级</button>
+            <button type="button" role="radio" aria-checked="false" data-grade="6">六年级</button>
+          </div>
         </div>
         <div class="pf-row pf-col">
           <label>训练类型</label>
@@ -159,6 +163,23 @@ const pfSetup = document.getElementById("pfSetup");
 const pfTrain = document.getElementById("pfTrain");
 const pfResult = document.getElementById("pfResult");
 const pfGrade = document.getElementById("pfGrade");
+
+const PF_GRADE_NAMES = { 1: "一年级", 2: "二年级", 3: "三年级", 4: "四年级", 5: "五年级", 6: "六年级" };
+let pfGradeValue = 1;
+function pfGradeText() { return PF_GRADE_NAMES[pfGradeValue] || (pfGradeValue + " 年级"); }
+function pfSetGrade(v) {
+  pfGradeValue = v;
+  pfGrade.querySelectorAll("button[data-grade]").forEach(b => {
+    const on = b.dataset.grade === String(v);
+    b.classList.toggle("sel", on);
+    b.setAttribute("aria-checked", on ? "true" : "false");
+  });
+}
+pfGrade.addEventListener("click", e => {
+  const btn = e.target.closest("button[data-grade]");
+  if (btn) pfSetGrade(parseInt(btn.dataset.grade, 10));
+});
+pfSetGrade(pfGradeValue);
 const pfTasksEl = document.getElementById("pfTasks");
 const pfStartBtn = document.getElementById("pfStart");
 const pfDoneBtn = document.getElementById("pfDone");
@@ -232,7 +253,7 @@ pfPanel.addEventListener("click", e => { if (e.target === pfPanel && window.self
 
 pfStartBtn.addEventListener("click", () => {
   if (!pfTask) return;
-  const grade = parseInt(pfGrade.value, 10);
+  const grade = pfGradeValue;
   pfSetup.classList.add("pf-hidden");
   pfTrain.classList.remove("pf-hidden");
   pfScore = 0; pfCorrect = 0; pfWrong = 0;
@@ -256,7 +277,7 @@ pfStartBtn.addEventListener("click", () => {
     reaction: pfStartReaction,
     span: pfStartSpan,
   })[pfTask](grade);
-  const gradeText = pfGrade.options[pfGrade.selectedIndex].text;
+  const gradeText = pfGradeText();
   pfLevelEl.textContent = gradeText + (pfState.extra ? " · " + pfState.extra : "");
 });
 
@@ -266,7 +287,7 @@ function pfFinish() {
   pfClearTimers();
   pfTrain.classList.add("pf-hidden");
   pfResult.classList.remove("pf-hidden");
-  const gradeText = pfGrade.options[pfGrade.selectedIndex].text;
+  const gradeText = pfGradeText();
   const taskNames = { math: "口算", nback: "n-back", stroop: "Stroop", reaction: "反应时", span: "记忆广度" };
   pfFinalScoreEl.textContent = pfScore;
   let detail = "正确 " + pfCorrect + " · 错误 " + pfWrong;

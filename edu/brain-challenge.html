@@ -120,11 +120,11 @@
         <div class="pf-row pf-col">
           <label id="pfGradeLabel">年级</label>
           <div id="pfGrade" class="pf-grades" role="radiogroup" aria-labelledby="pfGradeLabel">
-            <button type="button" role="radio" aria-checked="true" data-grade="1" class="sel">一年级</button>
+            <button type="button" role="radio" aria-checked="false" data-grade="1">一年级</button>
             <button type="button" role="radio" aria-checked="false" data-grade="2">二年级</button>
             <button type="button" role="radio" aria-checked="false" data-grade="3">三年级</button>
             <button type="button" role="radio" aria-checked="false" data-grade="4">四年级</button>
-            <button type="button" role="radio" aria-checked="false" data-grade="5">五年级</button>
+            <button type="button" role="radio" aria-checked="true" data-grade="5" class="sel">五年级</button>
             <button type="button" role="radio" aria-checked="false" data-grade="6">六年级</button>
           </div>
         </div>
@@ -165,7 +165,7 @@ const pfResult = document.getElementById("pfResult");
 const pfGrade = document.getElementById("pfGrade");
 
 const PF_GRADE_NAMES = { 1: "一年级", 2: "二年级", 3: "三年级", 4: "四年级", 5: "五年级", 6: "六年级" };
-let pfGradeValue = 1;
+let pfGradeValue = 5;
 function pfGradeText() { return PF_GRADE_NAMES[pfGradeValue] || (pfGradeValue + " 年级"); }
 function pfSetGrade(v) {
   pfGradeValue = v;

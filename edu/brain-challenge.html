@@ -226,8 +226,7 @@ function closePfPanel() {
   pfPanel.classList.add("hidden");
 }
 
-if (window.self === window.top) pfCloseBtn.style.display = "none";
-else pfCloseBtn.addEventListener("click", closePfPanel);
+pfCloseBtn.style.display = "none"; // 关闭由外层浮层负责（独立打开时无需关闭）
 pfDoneBtn.addEventListener("click", closePfPanel);
 pfPanel.addEventListener("click", e => { if (e.target === pfPanel && window.self !== window.top) closePfPanel(); });
 

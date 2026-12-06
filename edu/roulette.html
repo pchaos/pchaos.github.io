@@ -921,6 +921,13 @@ document.getElementById("pfLink").addEventListener("click", e => {
   e.preventDefault();
   openPfOverlay();
 });
+// 脑力大挑战结束后，把评级写进抽奖历史（来自 iframe 的 pf-result 消息）
+window.addEventListener("message", e => {
+  const d = e.data;
+  if (!d || d.type !== "pf-result") return;
+  const gradeText = d.grade + (d.label ? "（" + d.label + "）" : "");
+  recordHistory("脑力大挑战 " + (d.task || "") + " 评级 " + gradeText, "得分 " + d.score);
+});
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && document.getElementById("pfOverlay").classList.contains("show")) closePfOverlay();
 });

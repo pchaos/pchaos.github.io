@@ -105,6 +105,29 @@
   .pf-final { text-align: center; color: var(--muted); font-size: 1.2rem; margin: 20px 0 10px; }
   .pf-final b { font-size: 2rem; color: #ffd700; }
   #pfResultDetail { text-align: center; color: var(--muted); margin-bottom: 16px; }
+
+  /* 评级（A–E） */
+  .pf-grade {
+    display: flex; align-items: center; justify-content: center; gap: 18px;
+    margin: 6px 0 10px; color: #ffd700;
+  }
+  .pf-grade .badge {
+    width: 96px; height: 96px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    border: 4px solid currentColor;
+    background: rgba(255, 255, 255, .06);
+    box-shadow: 0 0 28px -6px currentColor, inset 0 0 20px -10px currentColor;
+    font-size: 3.2rem; font-weight: 900; line-height: 1;
+    animation: pf-badge-in .5s cubic-bezier(.2, .9, .3, 1.5) both;
+  }
+  .pf-grade .txt { text-align: left; }
+  .pf-grade .lvl { font-size: 1.4rem; font-weight: 800; color: currentColor; }
+  .pf-grade .hint { font-size: .82rem; color: var(--muted); margin-top: 4px; max-width: 15em; }
+  @keyframes pf-badge-in {
+    from { transform: scale(.3) rotate(-12deg); opacity: 0; }
+    to { transform: scale(1) rotate(0); opacity: 1; }
+  }
 </style>
 </head>
 <body>
@@ -148,6 +171,13 @@
         <div id="pfFeedback"></div>
       </div>
       <div id="pfResult" class="pf-hidden">
+        <div class="pf-grade">
+          <div class="badge" id="pfGradeBadge">A</div>
+          <div class="txt">
+            <div class="lvl" id="pfGradeLevel"></div>
+            <div class="hint" id="pfGradeHint"></div>
+          </div>
+        </div>
         <div class="pf-final">得分 <b id="pfFinalScore">0</b></div>
         <div id="pfResultDetail"></div>
         <button id="pfDone">完成</button>
@@ -192,6 +222,10 @@ const pfTimeEl = document.getElementById("pfTime");
 const pfLevelEl = document.getElementById("pfLevel");
 const pfFinalScoreEl = document.getElementById("pfFinalScore");
 const pfResultDetailEl = document.getElementById("pfResultDetail");
+const pfGradeBox = document.querySelector(".pf-grade");
+const pfGradeBadgeEl = document.getElementById("pfGradeBadge");
+const pfGradeLevelEl = document.getElementById("pfGradeLevel");
+const pfGradeHintEl = document.getElementById("pfGradeHint");
 
 let pfTask = "";
 let pfTimer = null;
@@ -289,11 +323,90 @@ function pfFinish() {
   pfResult.classList.remove("pf-hidden");
   const gradeText = pfGradeText();
   const taskNames = { math: "口算", nback: "n-back", stroop: "Stroop", reaction: "反应时", span: "记忆广度" };
+  const ov = pfState.gradeOverride;
+  const grade = ov ? ov.grade : pfGradeOf();
+  const gradeMeta = ov ? { ...PF_GRADE_META[grade], label: ov.label, hint: ov.hint } : PF_GRADE_META[grade];
+  pfGradeBox.style.color = gradeMeta.color;
+  pfGradeBadgeEl.textContent = grade;
+  pfGradeLevelEl.textContent = gradeMeta.label;
+  pfGradeHintEl.textContent = gradeMeta.hint;
+  pfGradeBadgeEl.style.animation = "none";
+  void pfGradeBadgeEl.offsetWidth; // 重排以重播入场动画
+  pfGradeBadgeEl.style.animation = "";
   pfFinalScoreEl.textContent = pfScore;
-  let detail = "正确 " + pfCorrect + " · 错误 " + pfWrong;
+  let detail;
+  if (pfTask === "reaction") {
+    const s = pfState.rx || {};
+    detail = "有效点击 " + (s.times || []).length + " / " + (s.trials || 0) + " 次";
+  } else {
+    detail = "正确 " + pfCorrect + " · 错误 " + pfWrong;
+  }
   if (pfState.extra) detail += " · " + pfState.extra;
   pfResultDetailEl.textContent = detail;
   recordHistory("脑力大挑战 " + gradeText, (taskNames[pfTask] || pfTask) + " 得分 " + pfScore);
+  if (window.parent && window.parent !== window) {
+    try {
+      window.parent.postMessage({
+        type: "pf-result",
+        task: taskNames[pfTask] || pfTask,
+        grade,
+        label: gradeMeta.label,
+        score: pfScore,
+      }, "*");
+    } catch (e) { /* 父页面不可用时忽略 */ }
+  }
+}
+
+/* ===== 评级结果（A–E） ===== */
+const PF_GRADE_META = {
+  A: { label: "优秀", color: "#ffd700", hint: "状态火热，试试更高年级的题目" },
+  B: { label: "良好", color: "#51cf66", hint: "很稳，再快一点就是 A" },
+  C: { label: "中等", color: "#4d9aff", hint: "基础过关，正确率再提一档" },
+  D: { label: "及格", color: "#ffa94d", hint: "先放慢速度，保证答对" },
+  E: { label: "加油", color: "#ff5e5e", hint: "从低一年级重新热身" },
+};
+// 口算 / n-back / Stroop 的 A 级目标分（按年级）：得分 ÷ 目标 = 速度比
+const PF_TARGETS = {
+  math:   { 1: 26, 2: 24, 3: 22, 4: 20, 5: 18, 6: 12 },
+  nback:  { 1: 7, 2: 7, 3: 8, 4: 6, 5: 7, 6: 5 },
+  stroop: { 1: 42, 2: 40, 3: 36, 4: 34, 5: 30, 6: 27 },
+};
+
+function pfLetter(ratio) {
+  if (ratio >= 1) return "A";
+  if (ratio >= 0.8) return "B";
+  if (ratio >= 0.6) return "C";
+  if (ratio >= 0.4) return "D";
+  return "E";
+}
+
+function pfGradeOf() {
+  // 反应时：平均反应 ÷ 该年级基准（越小越好）
+  if (pfTask === "reaction") {
+    const s = pfState.rx || {};
+    const times = s.times || [];
+    if (!times.length) return "E";
+    const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    const r = avg / (s.baseline || 600);
+    return r <= 0.6 ? "A" : r <= 0.75 ? "B" : r <= 0.9 ? "C" : r <= 1.05 ? "D" : "E";
+  }
+  // 记忆广度：比该年级起始长度每多记 1 位升一档
+  if (pfTask === "span") {
+    const start = pfState.spanStart || 3;
+    const best = (pfState.span && pfState.span.best) || 0;
+    const d = best - start;
+    if (!best) return "E";
+    return d >= 2 ? "A" : d === 1 ? "B" : d === 0 ? "C" : d === -1 ? "D" : "E";
+  }
+  // 计数类：得分 ÷ 目标分 = 速度比定档，再用准确率封顶（答错太多不可能拿 A）
+  const target = (PF_TARGETS[pfTask] || PF_TARGETS.math)[pfGradeValue] || 20;
+  const total = pfCorrect + pfWrong;
+  const acc = total ? pfCorrect / total : 0;
+  const LETTERS = ["A", "B", "C", "D", "E"];
+  const idx = LETTERS.indexOf(pfLetter(pfScore / target));
+  // 准确率太低时封顶：<80% 最多 B，<60% 最多 C，<40% 最多 D，<30% 只能是 E
+  const floorIdx = acc >= 0.8 ? 0 : acc >= 0.6 ? 1 : acc >= 0.4 ? 2 : acc >= 0.3 ? 3 : 4;
+  return LETTERS[Math.max(idx, floorIdx)];
 }
 
 /* --- 口算 --- */
@@ -471,12 +584,30 @@ function pfStartReaction(grade) {
   const RF = { 1: [6, 800], 2: [7, 750], 3: [8, 700], 4: [9, 650], 5: [10, 600], 6: [12, 500] };
   const [trials, baseline] = RF[grade] || RF[3];
   pfState.extra = trials + " 次 · 基准 " + baseline + "ms";
-  pfState.rx = { i: 0, times: [], armed: false, start: 0 };
+  // early：亮起前就点（抢答）；fast：亮起后 120ms 内点到（低于人类反应极限）
+  const s = { i: 0, times: [], armed: false, start: 0, baseline, early: 0, fast: 0, cheat: false, trials };
+  pfState.rx = s;
   pfInputArea.innerHTML = '<button id="pfRx" class="pf-choice-btn" style="min-width:200px;height:64px">等待…</button>';
   const btn = document.getElementById("pfRx");
+
+  // 连点判定：抢答 3 次，或 2 次快于人类极限（120ms）→ 整局无效，直接判 E
+  const flagged = () => {
+    if (s.cheat) return true;
+    if (s.early < 3 && s.fast < 2) return false;
+    s.cheat = true;
+    pfScore = 0;
+    pfCorrect = 0;
+    pfWrong = 0;
+    pfUpdateScore();
+    pfState.extra = "抢答 " + s.early + " 次 · 过快 " + s.fast + " 次";
+    pfState.gradeOverride = { grade: "E", label: "判定无效", hint: "按钮亮起后再点；连点抢答视为作弊" };
+    pfFb("❌ 连点抢答，本次成绩无效", "bad");
+    pfLater(pfFinish, 900);
+    return true;
+  };
+
   const step = () => {
-    if (!pfRunning) return;
-    const s = pfState.rx;
+    if (!pfRunning || s.cheat) return;
     if (s.i >= trials) {
       const avg = Math.round(s.times.reduce((a, b) => a + b, 0) / Math.max(1, s.times.length));
       pfState.extra = "平均 " + avg + "ms";
@@ -487,35 +618,47 @@ function pfStartReaction(grade) {
       pfFinish();
       return;
     }
+    // 等待阶段按钮保持可点：抢答要被记录，而不是被浏览器吞掉
     s.armed = false;
-    btn.disabled = true;
+    btn.disabled = false;
     btn.textContent = "等待…";
     btn.style.background = "";
     pfShow('<div style="font-size:1.1rem;color:var(--muted)">第 ' + (s.i + 1) + " / " + trials
       + ' 次</div><div style="font-size:2rem">准备…</div>');
     pfLater(() => {
-      if (!pfRunning) return;
+      if (!pfRunning || s.cheat) return;
       s.start = performance.now();
       s.armed = true;
-      btn.disabled = false;
       btn.textContent = "⚡ 点击!";
       btn.style.background = "#51cf66";
     }, 1200 + Math.random() * 2200);
   };
+
   btn.addEventListener("click", () => {
-    if (!pfRunning) return;
-    const s = pfState.rx;
-    if (!s || !s.armed) return;
+    if (!pfRunning || s.cheat) return;
+    if (!s.armed) {
+      // 抢答：亮起前点击，不计成绩，只累计次数
+      s.early++;
+      pfFb("还没亮起就点了，无效", "bad");
+      flagged();
+      return;
+    }
     const rt = Math.round(performance.now() - s.start);
     s.armed = false;
     s.times.push(rt);
     s.i++;
+    if (rt < 120) s.fast++;
+    if (flagged()) return;
     pfScore = s.i * 10;
-    pfCorrect = s.times.length;
+    // 点中后立刻进入“已记录”态：轮次间隔内的误触不算抢答，也不计成绩
+    btn.disabled = true;
+    btn.textContent = "已记录 " + rt + "ms";
+    btn.style.background = "";
     pfUpdateScore();
-    pfFb(rt + " ms", "ok");
+    pfFb(rt < 120 ? "⚠ " + rt + " ms，过快" : rt + " ms", rt < 120 ? "bad" : "ok");
     pfLater(step, 600);
   });
+
   step();
 }
 
@@ -525,6 +668,7 @@ function pfStartSpan(grade) {
   const [startLen, spanMs] = SPF[grade] || SPF[3];
   pfState.extra = "起始 " + startLen + " 位 · " + spanMs + "ms/个";
   pfState.span = { len: startLen, best: 0 };
+  pfState.spanStart = startLen;
   const round = () => {
     if (!pfRunning) return;
     const s = pfState.span;

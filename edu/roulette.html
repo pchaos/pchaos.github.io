@@ -221,7 +221,7 @@
   }
   #pfOverlayClose:hover { border-color: var(--accent); }
 
-  /* 右上角独立入口 */
+  /* 右上角独立入口（默认锁定：转盘抽中「脑力大挑战」后解锁） */
   #pfLink {
     position: fixed; top: 16px; right: 16px; z-index: 40;
     display: inline-flex; align-items: center; gap: 6px;
@@ -232,16 +232,21 @@
     border: 2px solid var(--panel-border);
     border-radius: 24px;
     box-shadow: 0 4px 14px rgba(0,0,0,.35);
-    transition: transform .12s ease, border-color .12s ease;
+    transition: transform .12s ease, border-color .12s ease, opacity .12s ease;
+    opacity: .38;
+    filter: grayscale(1);
+    cursor: not-allowed;
+    pointer-events: none;
   }
-  #pfLink:hover { transform: translateY(-2px); border-color: #b197fc; }
-  #pfLink:active { transform: translateY(0); }
+  #pfLink.unlocked { opacity: 1; filter: none; cursor: pointer; pointer-events: auto; }
+  #pfLink.unlocked:hover { transform: translateY(-2px); border-color: #b197fc; }
+  #pfLink.unlocked:active { transform: translateY(0); }
 </style>
 </head>
 <body>
 
   <!-- 右上角：脑力大挑战独立入口 -->
-  <a id="pfLink" href="#" title="打开脑力大挑战训练">🧠 脑力大挑战</a>
+  <a id="pfLink" href="#" title="转盘抽中「脑力大挑战」后解锁" aria-disabled="true" tabindex="-1">🧠 脑力大挑战</a>
 
   <div class="wheel-wrap">
     <div class="pointer"></div>
@@ -355,6 +360,7 @@ let luckyStreak = 0;  // 连续抽中 8折券次数（12折券打断）
 let freePass = false; // 连续 3 次 8折赠送「免做一次大礼」：下一轮普通项目免做
 let regretChance = false; // 反悔一次的机会：抽中道具后获得，跳过下次不想执行的项目
 let spinHistory = [];  // 最近 10 次抽奖记录 [{time, item, note}]
+let pfUnlocked = false; // 右上角入口解锁状态：抽中「脑力大挑战」解锁，开转时重新上锁
 let countdownSeconds = 0; // 当前待倒计时项目时长（秒）
 let countdownRunning = false; // 倒计时进行中
 
@@ -428,6 +434,7 @@ function spin() {
   if (spinning || ITEMS.length < 1) return;
   spinning = true;
   spinBtn.disabled = true;
+  setPfUnlocked(false); // 新一轮开始：入口回到灰色不可点
   resultEl.textContent = "转动中…";
   // 新一轮开转，清掉上一轮的待倒计时状态
   resetCountdownReady();
@@ -503,12 +510,13 @@ function spin() {
         updateRegretBtn(); // 机会刚获得，按钮立即可用
         return;
       }
-      // 脑力大挑战：抽中即打开训练面板，跳过优惠券/免做/倒计时逻辑
+      // 脑力大挑战：抽中即解锁入口并打开训练面板，跳过优惠券/免做/倒计时逻辑
       if (item.prefrontal) {
         recordHistory(item.name, "开始训练");
         resultEl.innerHTML = "🧠 抽中：<span class='hit'>" + escapeHtml(item.name)
           + "</span>　" + escapeHtml(item.rule);
         updateRegretBtn();
+        setPfUnlocked(true); // 抽中后右上角入口才可点击
         openPfOverlay();
         return;
       }
@@ -907,6 +915,18 @@ cdNumEl.addEventListener("dblclick", () => {
   countdownPaused ? resumeCountdown() : pauseCountdown();
 });
 /* ===== 脑力大挑战浮层 ===== */
+const pfLink = document.getElementById("pfLink");
+
+// 入口解锁：仅转盘抽中「脑力大挑战」后可点，其余时间灰色禁用
+function setPfUnlocked(on) {
+  pfUnlocked = on;
+  pfLink.classList.toggle("unlocked", on);
+  pfLink.setAttribute("aria-disabled", on ? "false" : "true");
+  pfLink.title = on ? "打开脑力大挑战训练" : "转盘抽中「脑力大挑战」后解锁";
+  if (on) pfLink.removeAttribute("tabindex");
+  else pfLink.setAttribute("tabindex", "-1");
+}
+
 function openPfOverlay() {
   const frame = document.getElementById("pfFrame");
   frame.src = "brain-challenge.html?embed=1&t=" + Date.now();
@@ -917,10 +937,12 @@ function closePfOverlay() {
   document.getElementById("pfFrame").src = "about:blank";
 }
 document.getElementById("pfOverlayClose").addEventListener("click", closePfOverlay);
-document.getElementById("pfLink").addEventListener("click", e => {
+pfLink.addEventListener("click", e => {
   e.preventDefault();
+  if (!pfUnlocked) return; // 未解锁：不打开
   openPfOverlay();
 });
+setPfUnlocked(false); // 初始为灰色不可点
 // 脑力大挑战结束后，把评级写进抽奖历史（来自 iframe 的 pf-result 消息）
 window.addEventListener("message", e => {
   const d = e.data;

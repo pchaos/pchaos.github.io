@@ -99,6 +99,19 @@
     background: var(--bg); color: var(--text); cursor: pointer;
   }
   .pf-choice-btn:hover { border-color: var(--accent); }
+  .pf-schulte-hint { font-size: .95rem; color: var(--muted); }
+  .pf-schulte-grid {
+    width: min(100%, 320px); margin-top: 10px;
+    display: grid; gap: 6px;
+    grid-template-columns: repeat(var(--pf-schulte-size), minmax(0, 1fr));
+  }
+  .pf-schulte-grid .pf-choice-btn {
+    aspect-ratio: 1; padding: 0; font-size: clamp(1rem, 4vw, 1.4rem);
+  }
+  .pf-schulte-grid .pf-choice-btn:disabled {
+    background: transparent; color: var(--muted);
+    border-color: var(--panel-border); cursor: default;
+  }
   #pfFeedback { min-height: 1.5em; text-align: center; font-weight: 700; }
   #pfFeedback.ok { color: #51cf66; }
   #pfFeedback.bad { color: var(--accent); }
@@ -159,6 +172,7 @@
             <button data-task="stroop">🎨 Stroop</button>
             <button data-task="reaction">⚡ 反应</button>
             <button data-task="span">🔢 记忆</button>
+            <button data-task="schulte">▦ 舒尔特方格</button>
           </div>
         </div>
         <button id="pfStart" disabled>开始（60 秒）</button>
@@ -310,6 +324,7 @@ pfStartBtn.addEventListener("click", () => {
     stroop: pfStartStroop,
     reaction: pfStartReaction,
     span: pfStartSpan,
+    schulte: pfStartSchulte,
   })[pfTask](grade);
   const gradeText = pfGradeText();
   pfLevelEl.textContent = gradeText + (pfState.extra ? " · " + pfState.extra : "");
@@ -322,7 +337,7 @@ function pfFinish() {
   pfTrain.classList.add("pf-hidden");
   pfResult.classList.remove("pf-hidden");
   const gradeText = pfGradeText();
-  const taskNames = { math: "口算", nback: "n-back", stroop: "Stroop", reaction: "反应时", span: "记忆广度" };
+  const taskNames = { math: "口算", nback: "n-back", stroop: "Stroop", reaction: "反应时", span: "记忆广度", schulte: "舒尔特方格" };
   const ov = pfState.gradeOverride;
   const grade = ov ? ov.grade : pfGradeOf();
   const gradeMeta = ov ? { ...PF_GRADE_META[grade], label: ov.label, hint: ov.hint } : PF_GRADE_META[grade];
@@ -338,6 +353,12 @@ function pfFinish() {
   if (pfTask === "reaction") {
     const s = pfState.rx || {};
     detail = "有效点击 " + (s.times || []).length + " / " + (s.trials || 0) + " 次";
+  } else if (pfTask === "schulte") {
+    const { total, startedAt } = pfState.schulte;
+    const outcome = pfCorrect === total
+      ? "完成 · 用时 " + ((performance.now() - startedAt) / 1000).toFixed(1) + " 秒"
+      : "时间到";
+    detail = outcome + " · 正确 " + pfCorrect + " / " + total + " · 错误 " + pfWrong;
   } else {
     detail = "正确 " + pfCorrect + " · 错误 " + pfWrong;
   }
@@ -398,8 +419,10 @@ function pfGradeOf() {
     if (!best) return "E";
     return d >= 2 ? "A" : d === 1 ? "B" : d === 0 ? "C" : d === -1 ? "D" : "E";
   }
-  // 计数类：得分 ÷ 目标分 = 速度比定档，再用准确率封顶（答错太多不可能拿 A）
-  const target = (PF_TARGETS[pfTask] || PF_TARGETS.math)[pfGradeValue] || 20;
+  // 计数类：按得分占目标分的比例定档，再用准确率封顶（答错太多不可能拿 A）
+  const target = pfTask === "schulte"
+    ? pfState.schulte.total
+    : (PF_TARGETS[pfTask] || PF_TARGETS.math)[pfGradeValue] || 20;
   const total = pfCorrect + pfWrong;
   const acc = total ? pfCorrect / total : 0;
   const LETTERS = ["A", "B", "C", "D", "E"];
@@ -717,6 +740,55 @@ function pfStartSpan(grade) {
     showOne(0);
   };
   round();
+}
+
+/* --- 舒尔特方格 --- */
+function pfStartSchulte(grade) {
+  const size = 2 + Math.ceil(grade / 2);
+  const total = size * size;
+  const numbers = Array.from({ length: total }, (_, i) => i + 1);
+  for (let i = total - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const value = numbers[i];
+    numbers[i] = numbers[j];
+    numbers[j] = value;
+  }
+
+  pfState.extra = size + "×" + size;
+  pfShow('<p class="pf-schulte-hint" role="status">从 1 到 ' + total
+    + ' 依次点击 · 下一个：<b id="pfSchulteNext">1</b></p>'
+    + '<div class="pf-schulte-grid" role="group" aria-label="舒尔特方格" style="--pf-schulte-size:' + size + '"></div>');
+  pfInputArea.textContent = "";
+  const next = document.getElementById("pfSchulteNext");
+  const grid = pfStimulus.querySelector(".pf-schulte-grid");
+  for (const n of numbers) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pf-choice-btn";
+    button.textContent = n;
+    grid.appendChild(button);
+  }
+  pfState.schulte = { total, startedAt: performance.now() };
+  grid.addEventListener("click", e => {
+    const button = e.target.closest("button");
+    if (!pfRunning || !button) return;
+    const expected = pfCorrect + 1;
+    if (Number(button.textContent) !== expected) {
+      pfWrong++;
+      pfFb("✗ 请先点 " + expected, "bad");
+      return;
+    }
+    button.disabled = true;
+    pfCorrect++;
+    pfScore++;
+    pfUpdateScore();
+    if (pfCorrect === total) {
+      pfFinish();
+      return;
+    }
+    next.textContent = pfCorrect + 1;
+    pfFb("");
+  });
 }
 
 </script>

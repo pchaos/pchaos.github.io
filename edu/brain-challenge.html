@@ -118,6 +118,8 @@
   .pf-final { text-align: center; color: var(--muted); font-size: 1.2rem; margin: 20px 0 10px; }
   .pf-final b { font-size: 2rem; color: #ffd700; }
   #pfResultDetail { text-align: center; color: var(--muted); margin-bottom: 16px; }
+  #pfResultNote { text-align: center; font-size: .95rem; font-weight: 700; color: #ffa94d; margin: -8px 0 16px; }
+  #pfResultNote:empty { display: none; }
 
   /* 评级（A–E） */
   .pf-grade {
@@ -175,7 +177,7 @@
             <button data-task="schulte">▦ 舒尔特方格</button>
           </div>
         </div>
-        <button id="pfStart" disabled>开始（60 秒）</button>
+        <button id="pfStart" disabled>开始（最少 60 秒）</button>
       </div>
       <div id="pfTrain" class="pf-hidden">
         <div class="pf-meta">剩余 <b id="pfTime">60</b> 秒 · 得分 <b id="pfScore">0</b></div>
@@ -194,6 +196,7 @@
         </div>
         <div class="pf-final">得分 <b id="pfFinalScore">0</b></div>
         <div id="pfResultDetail"></div>
+        <div id="pfResultNote" role="status"></div>
         <button id="pfDone">完成</button>
       </div>
     </div>
@@ -236,6 +239,7 @@ const pfTimeEl = document.getElementById("pfTime");
 const pfLevelEl = document.getElementById("pfLevel");
 const pfFinalScoreEl = document.getElementById("pfFinalScore");
 const pfResultDetailEl = document.getElementById("pfResultDetail");
+const pfResultNoteEl = document.getElementById("pfResultNote");
 const pfGradeBox = document.querySelector(".pf-grade");
 const pfGradeBadgeEl = document.getElementById("pfGradeBadge");
 const pfGradeLevelEl = document.getElementById("pfGradeLevel");
@@ -249,6 +253,11 @@ let pfWrong = 0;
 let pfRunning = false;
 let pfState = {};
 let pfTaskTimers = [];
+let pfStartedAt = 0;
+// 除失败外，任何项目都要先做满 1 分钟才结算打分
+const PF_MIN_MS = 60000;
+function pfElapsedMs() { return performance.now() - pfStartedAt; }
+function pfMinDone() { return pfElapsedMs() >= PF_MIN_MS; }
 function recordHistory() {}
 
 function pfClearTimers() {
@@ -306,18 +315,19 @@ pfStartBtn.addEventListener("click", () => {
   pfTrain.classList.remove("pf-hidden");
   pfScore = 0; pfCorrect = 0; pfWrong = 0;
   pfState = {}; pfTaskTimers = [];
+  pfStartedAt = performance.now();
   pfRunning = true;
   pfUpdateScore();
   pfFb("");
-  let left = 60;
-  pfTimeEl.textContent = left;
   clearInterval(pfTimer);
   pfTimer = setInterval(() => {
     if (!pfRunning) return;
-    left--;
+    // 按实际已练时间倒数，保证 0 秒时正好满 1 分钟
+    const left = Math.ceil((PF_MIN_MS - pfElapsedMs()) / 1000);
     pfTimeEl.textContent = Math.max(0, left);
     if (left <= 0) pfFinish();
-  }, 1000);
+  }, 250);
+  pfTimeEl.textContent = 60;
   ({
     math: pfStartMath,
     nback: pfStartNBack,
@@ -330,8 +340,14 @@ pfStartBtn.addEventListener("click", () => {
   pfLevelEl.textContent = gradeText + (pfState.extra ? " · " + pfState.extra : "");
 });
 
-function pfFinish() {
+// failed=true 表示中途失败：不受 1 分钟限制，立即结算
+function pfFinish(failed) {
   if (!pfRunning) return;
+  if (!failed && !pfMinDone()) {
+    const left = Math.max(1, Math.ceil((PF_MIN_MS - pfElapsedMs()) / 1000));
+    pfFb("未满 1 分钟，继续加练（" + left + " 秒后结算）", "");
+    return;
+  }
   pfRunning = false;
   pfClearTimers();
   pfTrain.classList.add("pf-hidden");
@@ -352,18 +368,27 @@ function pfFinish() {
   let detail;
   if (pfTask === "reaction") {
     const s = pfState.rx || {};
-    detail = "有效点击 " + (s.times || []).length + " / " + (s.trials || 0) + " 次";
+    const times = s.times || [];
+    const avg = times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : 0;
+    detail = "有效点击 " + times.length + " / " + (s.shown || 0) + " 次"
+      + (times.length ? " · 平均 " + avg + "ms" : "");
   } else if (pfTask === "schulte") {
-    const { total, startedAt } = pfState.schulte;
-    const outcome = pfCorrect === total
-      ? "完成 · 用时 " + ((performance.now() - startedAt) / 1000).toFixed(1) + " 秒"
-      : "时间到";
-    detail = outcome + " · 正确 " + pfCorrect + " / " + total + " · 错误 " + pfWrong;
+    const s = pfState.schulte;
+    const outcome = s.boards ? "完成 " + s.boards + " 盘" : "时间到";
+    detail = outcome + (s.best != null ? " · 最快 " + s.best.toFixed(1) + " 秒" : "")
+      + " · 正确 " + pfCorrect + " · 错误 " + pfWrong;
   } else {
     detail = "正确 " + pfCorrect + " · 错误 " + pfWrong;
   }
   if (pfState.extra) detail += " · " + pfState.extra;
   pfResultDetailEl.textContent = detail;
+  // 中途失败不受 1 分钟限制，结果页要说明已练了多久
+  if (failed) {
+    const usedSec = Math.max(0, Math.round(((pfState.failedAt || performance.now()) - pfStartedAt) / 1000));
+    pfResultNoteEl.textContent = "中途失败 · 已用时 " + usedSec + " 秒，失败可提前结束";
+  } else {
+    pfResultNoteEl.textContent = "";
+  }
   recordHistory("脑力大挑战 " + gradeText, (taskNames[pfTask] || pfTask) + " 得分 " + pfScore);
   if (window.parent && window.parent !== window) {
     try {
@@ -392,6 +417,8 @@ const PF_TARGETS = {
   nback:  { 1: 7, 2: 7, 3: 8, 4: 6, 5: 7, 6: 5 },
   stroop: { 1: 42, 2: 40, 3: 36, 4: 34, 5: 30, 6: 27 },
 };
+// 舒尔特方格：按最快一盘用时定档，各格 A 级目标（秒），越小越好
+const PF_SCHULTE_TARGET = { 3: 6, 4: 14, 5: 24 };
 
 function pfLetter(ratio) {
   if (ratio >= 1) return "A";
@@ -419,14 +446,18 @@ function pfGradeOf() {
     if (!best) return "E";
     return d >= 2 ? "A" : d === 1 ? "B" : d === 0 ? "C" : d === -1 ? "D" : "E";
   }
-  // 计数类：按得分占目标分的比例定档，再用准确率封顶（答错太多不可能拿 A）
-  const target = pfTask === "schulte"
-    ? pfState.schulte.total
-    : (PF_TARGETS[pfTask] || PF_TARGETS.math)[pfGradeValue] || 20;
+  // 计数类：按成绩与目标的比例定档，再用准确率封顶（答错太多不可能拿 A）
   const total = pfCorrect + pfWrong;
   const acc = total ? pfCorrect / total : 0;
   const LETTERS = ["A", "B", "C", "D", "E"];
-  const idx = LETTERS.indexOf(pfLetter(pfScore / target));
+  // 舒尔特：1 分钟内可做多盘，取最快一盘用时与该格目标时间比
+  const ratio = pfTask === "schulte"
+    ? (() => {
+        const s = pfState.schulte;
+        return s && s.best != null ? (PF_SCHULTE_TARGET[s.size] || 20) / s.best : 0;
+      })()
+    : pfScore / ((PF_TARGETS[pfTask] || PF_TARGETS.math)[pfGradeValue] || 20);
+  const idx = LETTERS.indexOf(pfLetter(ratio));
   // 准确率太低时封顶：<80% 最多 B，<60% 最多 C，<40% 最多 D，<30% 只能是 E
   const floorIdx = acc >= 0.8 ? 0 : acc >= 0.6 ? 1 : acc >= 0.4 ? 2 : acc >= 0.3 ? 3 : 4;
   return LETTERS[Math.max(idx, floorIdx)];
@@ -606,9 +637,9 @@ function pfStartStroop(grade) {
 function pfStartReaction(grade) {
   const RF = { 1: [6, 800], 2: [7, 750], 3: [8, 700], 4: [9, 650], 5: [10, 600], 6: [12, 500] };
   const [trials, baseline] = RF[grade] || RF[3];
-  pfState.extra = trials + " 次 · 基准 " + baseline + "ms";
+  pfState.extra = "基准 " + baseline + "ms";
   // early：亮起前就点（抢答）；fast：亮起后 120ms 内点到（低于人类反应极限）
-  const s = { i: 0, times: [], armed: false, start: 0, baseline, early: 0, fast: 0, cheat: false, trials };
+  const s = { i: 0, shown: 0, times: [], armed: false, start: 0, baseline, early: 0, fast: 0, cheat: false, trials };
   pfState.rx = s;
   pfInputArea.innerHTML = '<button id="pfRx" class="pf-choice-btn" style="min-width:200px;height:64px">等待…</button>';
   const btn = document.getElementById("pfRx");
@@ -624,16 +655,17 @@ function pfStartReaction(grade) {
     pfUpdateScore();
     pfState.extra = "抢答 " + s.early + " 次 · 过快 " + s.fast + " 次";
     pfState.gradeOverride = { grade: "E", label: "判定无效", hint: "按钮亮起后再点；连点抢答视为作弊" };
+    pfState.failedAt = performance.now();
     pfFb("❌ 连点抢答，本次成绩无效", "bad");
-    pfLater(pfFinish, 900);
+    pfLater(() => pfFinish(true), 900);
     return true;
   };
 
   const step = () => {
     if (!pfRunning || s.cheat) return;
-    if (s.i >= trials) {
+    // 未做满 1 分钟：继续加练，先不打分
+    if (s.i >= trials && pfMinDone()) {
       const avg = Math.round(s.times.reduce((a, b) => a + b, 0) / Math.max(1, s.times.length));
-      pfState.extra = "平均 " + avg + "ms";
       pfScore = Math.max(0, Math.round((baseline - avg) / 10)) * trials;
       pfCorrect = s.times.length;
       pfUpdateScore();
@@ -646,8 +678,9 @@ function pfStartReaction(grade) {
     btn.disabled = false;
     btn.textContent = "等待…";
     btn.style.background = "";
-    pfShow('<div style="font-size:1.1rem;color:var(--muted)">第 ' + (s.i + 1) + " / " + trials
-      + ' 次</div><div style="font-size:2rem">准备…</div>');
+    s.shown++;
+    pfShow('<div style="font-size:1.1rem;color:var(--muted)">第 ' + s.shown + " 次"
+      + (s.shown > trials ? " · 加练，满 1 分钟结算" : "") + '</div><div style="font-size:2rem">准备…</div>');
     pfLater(() => {
       if (!pfRunning || s.cheat) return;
       s.start = performance.now();
@@ -722,7 +755,8 @@ function pfStartSpan(grade) {
           pfWrong++;
           pfFb("✗ 正确答案 " + seq.join(""), "bad");
           pfState.extra = "最长 " + (s.best || s.len - 1) + " 位";
-          pfLater(pfFinish, 1200);
+          pfState.failedAt = performance.now();
+          pfLater(() => pfFinish(true), 1200);
         }
       };
       document.getElementById("pfSpanSub").addEventListener("click", submit);
@@ -746,49 +780,65 @@ function pfStartSpan(grade) {
 function pfStartSchulte(grade) {
   const size = 2 + Math.ceil(grade / 2);
   const total = size * size;
-  const numbers = Array.from({ length: total }, (_, i) => i + 1);
-  for (let i = total - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const value = numbers[i];
-    numbers[i] = numbers[j];
-    numbers[j] = value;
-  }
-
+  const st = { size, total, boards: 0, best: null, boardDone: 0, boardStart: 0 };
+  pfState.schulte = st;
   pfState.extra = size + "×" + size;
   pfShow('<p class="pf-schulte-hint" role="status">从 1 到 ' + total
-    + ' 依次点击 · 下一个：<b id="pfSchulteNext">1</b></p>'
+    + ' 依次点击 · 未满 1 分钟自动换下一盘 · 下一个：<b id="pfSchulteNext">1</b></p>'
     + '<div class="pf-schulte-grid" role="group" aria-label="舒尔特方格" style="--pf-schulte-size:' + size + '"></div>');
   pfInputArea.textContent = "";
   const next = document.getElementById("pfSchulteNext");
   const grid = pfStimulus.querySelector(".pf-schulte-grid");
-  for (const n of numbers) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "pf-choice-btn";
-    button.textContent = n;
-    grid.appendChild(button);
-  }
-  pfState.schulte = { total, startedAt: performance.now() };
+
+  const deal = () => {
+    const numbers = Array.from({ length: total }, (_, i) => i + 1);
+    for (let i = total - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const value = numbers[i];
+      numbers[i] = numbers[j];
+      numbers[j] = value;
+    }
+    grid.innerHTML = "";
+    for (const n of numbers) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "pf-choice-btn";
+      button.textContent = n;
+      grid.appendChild(button);
+    }
+    st.boardDone = 0;
+    st.boardStart = performance.now();
+    next.textContent = 1;
+  };
+
   grid.addEventListener("click", e => {
     const button = e.target.closest("button");
-    if (!pfRunning || !button) return;
-    const expected = pfCorrect + 1;
+    if (!pfRunning || !button || button.disabled) return;
+    const expected = st.boardDone + 1;
     if (Number(button.textContent) !== expected) {
       pfWrong++;
       pfFb("✗ 请先点 " + expected, "bad");
       return;
     }
     button.disabled = true;
+    st.boardDone++;
     pfCorrect++;
     pfScore++;
     pfUpdateScore();
-    if (pfCorrect === total) {
-      pfFinish();
+    if (st.boardDone === total) {
+      const t = (performance.now() - st.boardStart) / 1000;
+      st.boards++;
+      st.best = st.best == null ? t : Math.min(st.best, t);
+      // 未做满 1 分钟：再开一盘，先不打分
+      if (pfMinDone()) { pfFinish(); return; }
+      pfFb("完成第 " + st.boards + " 盘 · " + t.toFixed(1) + " 秒，再来一盘", "ok");
+      pfLater(deal, 700);
       return;
     }
-    next.textContent = pfCorrect + 1;
+    next.textContent = expected + 1;
     pfFb("");
   });
+  deal();
 }
 
 </script>
